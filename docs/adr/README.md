@@ -19,3 +19,4 @@ New ADR: copy [`template.md`](template.md), take the next number, add it below.
 | 0012 | [Password reset links, made by an Owner for a Member](0012-password-reset-links-made-by-owners.md) | accepted |
 | 0013 | [Closing an Account moves its money; Kids are hidden, renamed and archived, never deleted](0013-closing-accounts-and-removing-kids-keep-history.md) | proposed |
 | 0014 | [Release one public image; install with a "Deploy to Sliplane" button](0014-release-one-image-install-with-a-button.md) | proposed |
+| 0015 | [Keep a test Install on main with our own deploy workflow](0015-deploy-a-test-install-from-github-actions.md) | proposed |

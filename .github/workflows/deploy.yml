@@ -1,0 +1,84 @@
+name: Deploy test Install
+
+# Keeps our own test Install on Sliplane on the newest main (ADR-0015, docs/deploy.md).
+# - after "Release image" has pushed main's image -> deploys :sha-<that commit>
+# - by hand (Actions -> Deploy test Install -> Run workflow) -> deploys the tag you give
+#
+# Needs, once:
+#   secret   SLIPLANE_DEPLOY_HOOK_URL  the service's deploy hook (Sliplane: service -> Settings)
+#   variable TEST_INSTALL_URL          optional, e.g. https://kids-economy.sliplane.app;
+#                                      when set, the job waits for GET /api/health to answer.
+on:
+  workflow_run:
+    workflows: ["Release image"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag to deploy (edge, sha-<commit>, 0.1.0, …)
+        required: true
+        default: edge
+
+# One deploy at a time; a newer one waits instead of cutting a running one off.
+concurrency:
+  group: deploy-test-install
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    # Only after a successful image push from main, never after a pull request's build check.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    environment:
+      name: test
+      url: ${{ vars.TEST_INSTALL_URL }}
+    steps:
+      - name: Choose the image tag
+        id: image
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then tag="$INPUT_TAG"; else tag="sha-$RUN_SHA"; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Deploying ghcr.io/${GITHUB_REPOSITORY,,}:$tag" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Trigger Sliplane deploy
+        env:
+          DEPLOY_HOOK_URL: ${{ secrets.SLIPLANE_DEPLOY_HOOK_URL }}
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+        run: |
+          if [ -z "$DEPLOY_HOOK_URL" ]; then
+            echo "::error::Secret SLIPLANE_DEPLOY_HOOK_URL is not set. See docs/deploy.md, 'Our test Install'."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error \
+            --connect-timeout 10 --max-time 60 \
+            --get --data-urlencode "tag=$IMAGE_TAG" \
+            "$DEPLOY_HOOK_URL"
+
+      # Sliplane deploys in the background and keeps the old container until the new one is
+      # healthy, so this only shows the Install answers; the new build's status is in Sliplane.
+      - name: Wait for the test Install to be healthy
+        if: vars.TEST_INSTALL_URL != ''
+        env:
+          TEST_INSTALL_URL: ${{ vars.TEST_INSTALL_URL }}
+        run: |
+          sleep 30
+          for attempt in $(seq 1 57); do
+            if curl --fail --silent --max-time 10 "$TEST_INSTALL_URL/api/health"; then
+              echo
+              echo "Healthy: $TEST_INSTALL_URL" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$TEST_INSTALL_URL/api/health did not answer within ten minutes. Check the service's logs in Sliplane."
+          exit 1

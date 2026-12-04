@@ -50,6 +50,39 @@ See [Sliplane: custom domains](https://docs.sliplane.io/services/custom-domains/
 Change the service's image tag to the new Release and redeploy. Migrations run on start;
 the Ledger is append-only, so a Release never rewrites history.
 
+## Our test Install (continuous deploy from `main`)
+
+`.github/workflows/deploy.yml` keeps one test Install on Sliplane on the newest `main`
+(ADR-0015). After **Release image** pushes `main`'s image, it calls the service's deploy hook
+with that commit's tag, `sha-<commit>`. You can also run it by hand from
+**Actions → Deploy test Install → Run workflow** with any tag (`edge`, `0.1.0`, an older
+`sha-…`) to roll forward or back.
+
+One-time setup:
+
+1. Let Sliplane pull the image: make the `kids-economy` package **public** (see "Making a
+   Release" below), or add a GitHub token with `read:packages` under Sliplane's
+   **Registry Credentials** and pick it for the service.
+2. In Sliplane, create (or reuse) a server, then **Databases → Create Database**: Postgres 16,
+   named `kids_economy`. Copy its connection URL.
+3. **Add service → Registry**: image `ghcr.io/jonaskac/kids-economy:edge`, public, port `8080`,
+   health check `/api/health`, env `DATABASE_URL` = the URL from step 2 (secret). Deploy once.
+4. In the service's settings, copy the **Deploy Hook** URL, then store it and the app address
+   in GitHub:
+
+```nu
+gh api --method PUT repos/jonaskac/kids-economy/environments/test   # creates the `test` environment
+"<the Deploy Hook URL you copied>" | gh secret set SLIPLANE_DEPLOY_HOOK_URL --env test
+gh variable set TEST_INSTALL_URL --env test --body "https://<name>.sliplane.app"
+gh workflow run deploy.yml -f tag=edge
+gh run watch
+```
+
+`gh secret set` reads the value from the pipe, so the hook never lands in your shell history
+as an argument. Each deploy shows up under the `test` environment on GitHub, linked to
+`TEST_INSTALL_URL`. If the hook leaks, rotate it in Sliplane and set
+the secret again; the old URL stops working at once.
+
 ## Anywhere with Docker
 
 [`compose.yml`](../compose.yml) runs the image with a Postgres container and a volume:

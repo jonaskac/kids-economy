@@ -3,6 +3,7 @@ name: Release image
 # Publishes the one image every install uses (ADR-0014) to GitHub's container registry:
 # - every push to main     -> ghcr.io/jonaskac/kids-economy:edge
 # - a tag vX.Y.Z (release) -> :X.Y.Z, :X.Y and :latest
+# - every pushed image also  -> :sha-<full commit sha>, so deploy.yml can deploy that exact build
 on:
   push:
     branches: [main]
@@ -41,6 +42,7 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=sha,format=long
           labels: |
             org.opencontainers.image.title=Kids Economy
             org.opencontainers.image.description=Pretend Wallets for kids, run by their grown-ups.
